@@ -204,7 +204,9 @@ must come from an allowed IP.
 - **delete** — `{ domain, confirm: true }` (the `confirm` flag replaces the typed
   `YES`)
 - **alias** — `{ aliasDomain, mainDomain, branch?, repo? }`
-- **cleanup** — `{ newDomain, oldDomain, mode? }` (`mode`: `audit`|`replace`|`verify`;
+- **cleanup** — `{ newDomain, oldDomain, mode?, cdnOld?, cdnNew? }` (`cdnOld` + `cdnNew`: a second,
+  separately counted pass rewriting `https://<cdnOld>` → `https://<cdnNew>`; the site rewrite matches
+  `https://<oldDomain>` exactly and does not touch a `cdn.` host) (`mode`: `audit`|`replace`|`verify`;
   `all` is rejected — it's interactive)
 
 ### Examples

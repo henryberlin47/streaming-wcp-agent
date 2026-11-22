@@ -228,12 +228,21 @@ const alias = {
 // ============================================================
 const cleanup = {
   name: 'cleanup',
-  // params: { newDomain, oldDomain, mode? }
+  // params: { newDomain, oldDomain, mode?, cdnOld?, cdnNew? }
+  //   cdnOld + cdnNew: also rewrite https://<cdnOld> -> https://<cdnNew> (the site
+  //   rewrite matches https://<oldDomain> exactly, so a cdn. host is not covered by it)
   validate(p = {}) {
     p = sanitize(p);
     const errors = [];
     reqDomain(errors, 'newDomain', p.newDomain);
     reqDomain(errors, 'oldDomain', p.oldDomain);
+    if (p.cdnOld || p.cdnNew) {
+      reqDomain(errors, 'cdnOld', p.cdnOld);
+      reqDomain(errors, 'cdnNew', p.cdnNew);
+      if (p.cdnOld && p.cdnOld === p.cdnNew) errors.push('cdnOld and cdnNew must differ');
+      // rewriting the live site's own host (or the host the first pass already handles) is never what was meant
+      if (p.cdnOld && (p.cdnOld === p.newDomain || p.cdnOld === p.oldDomain)) errors.push('cdnOld must be the CDN host, not the site domain');
+    }
     if (p.newDomain && p.oldDomain && p.newDomain === p.oldDomain) {
       errors.push('newDomain and oldDomain must differ');
     }
@@ -242,7 +251,7 @@ const cleanup = {
     // 'all' includes an interactive confirm — reject it over the API; use
     // 'replace' (does the work without prompting) or 'audit' (dry run).
     if (mode === 'all') errors.push("mode 'all' is interactive; use 'replace' or 'audit' over the API");
-    return { ok: errors.length === 0, errors, clean: { newDomain: p.newDomain, oldDomain: p.oldDomain, mode } };
+    return { ok: errors.length === 0, errors, clean: { newDomain: p.newDomain, oldDomain: p.oldDomain, mode, cdnOld: p.cdnOld || null, cdnNew: p.cdnNew || null } };
   },
   async run(job, helpers, p) {
     // Native JS implementation — no longer shells out.

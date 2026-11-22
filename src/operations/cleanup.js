@@ -12,6 +12,10 @@ import { logger } from '../lib/log.js';
 // wp-cli search-replace. Modes: audit (count), replace (write + cache flush),
 // verify (recount). Refuses to touch a clone/mobile site (shared DB) unless
 // allowClone is set. The interactive 'all' mode is rejected by validate().
+//
+// The rewrite is of the exact text https://<old>, so https://cdn.<old>/… is NOT
+// touched by it. cdnOld + cdnNew add a second pass for that host
+// (https://<cdnOld> -> https://<cdnNew>), counted and reported on its own line.
 // ============================================================
 
 const ENGINE = fileURLToPath(new URL('./url-cleanup.php', import.meta.url));
@@ -19,7 +23,7 @@ const PHP_BIN = process.env.PHP_BIN || '/usr/bin/php';
 
 const normHost = (h) => String(h || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
 
-// params: { newDomain, oldDomain, mode, tables?, allowClone? }
+// params: { newDomain, oldDomain, mode, cdnOld?, cdnNew?, tables?, allowClone? }
 export async function runCleanup(job, helpers, p, opts = {}) {
   const { log, info, ok, warn } = logger(helpers, opts);
   const mode = p.mode;
@@ -56,16 +60,20 @@ export async function runCleanup(job, helpers, p, opts = {}) {
     throw new Error(`SITE_ROLE='${role}' shares the main site's database — refusing URL rewrite (pass allowClone to override)`);
   }
 
-  const envFor = (m) => ({
+  // What gets rewritten: the site's own URL, then (when asked) its CDN host.
+  const passes = [{ what: 'site', from: OLD_URL, to: NEW_URL }];
+  if (p.cdnOld && p.cdnNew) passes.push({ what: 'CDN', from: `https://${normHost(p.cdnOld)}`, to: `https://${normHost(p.cdnNew)}` });
+
+  const envFor = (m, pass = passes[0]) => ({
     UC_MODE: m,
-    UC_OLD_URL: OLD_URL, UC_NEW_URL: NEW_URL,
+    UC_OLD_URL: pass.from, UC_NEW_URL: pass.to,
     UC_DB_HOST: DB_HOST, UC_DB_PORT: String(DB_PORT), UC_DB_NAME: DB_NAME,
     UC_DB_USER: DB_USER, UC_DB_PASSWORD: DB_PASSWORD || '',
     UC_DB_PREFIX: DB_PREFIX, UC_DB_SSL: DB_SSL || '', UC_TABLES: tables,
   });
 
-  const runEngine = async (m, quiet = false) => {
-    const r = await run(helpers, PHP_BIN, [ENGINE], { env: envFor(m), quiet });
+  const runEngine = async (m, pass, quiet = false) => {
+    const r = await run(helpers, PHP_BIN, [ENGINE], { env: envFor(m, pass), quiet });
     if (r.code !== 0) throw new Error(`cleanup engine failed (${m}): ${(r.stderr || r.stdout).trim()}`);
     return r.stdout;
   };
@@ -84,28 +92,30 @@ export async function runCleanup(job, helpers, p, opts = {}) {
     throw new Error(`cannot reach ${DB_NAME} @ ${DB_HOST}:${DB_PORT} — ${e.message}`);
   }
   info(`DB ${DB_NAME} @ ${DB_HOST}:${DB_PORT}  ·  home=${home}`);
-  info(`${OLD_URL} -> ${NEW_URL}  ·  mode=${mode}  ·  engine=direct SQL (serialize-safe)`);
+  for (const pass of passes) info(`${pass.what}: ${pass.from} -> ${pass.to}  ·  mode=${mode}  ·  engine=direct SQL (serialize-safe)`);
+  if (mode !== 'audit' && mode !== 'replace' && mode !== 'verify') throw new Error(`unsupported mode over API: ${mode}`);
 
-  if (mode === 'audit') {
-    const out = await runEngine('audit');
-    ok(`${field(out, 'matched')} row(s) contain ${OLD_URL}`);
-  } else if (mode === 'replace') {
-    const out = await runEngine('replace');
-    const skipped = field(out, 'skipped');
-    ok(`${field(out, 'updated')} row(s) rewritten, ${field(out, 'serialized')} serialized`);
-    if (skipped) {
-      warn(`${skipped} row(s) held serialized objects/back-references and were SKIPPED — they still contain ${OLD_URL}; review by hand.`);
+  for (const pass of passes) {
+    if (mode === 'audit') {
+      const out = await runEngine('audit', pass);
+      ok(`${pass.what}: ${field(out, 'matched')} row(s) contain ${pass.from}`);
+    } else if (mode === 'replace') {
+      const out = await runEngine('replace', pass);
+      const skipped = field(out, 'skipped');
+      ok(`${pass.what}: ${field(out, 'updated')} row(s) rewritten, ${field(out, 'serialized')} serialized`);
+      if (skipped) {
+        warn(`${skipped} row(s) held serialized objects/back-references and were SKIPPED — they still contain ${pass.from}; review by hand.`);
+      }
+    } else {
+      const n = field(await runEngine('audit', pass), 'matched');
+      if (n === 0) ok(`${pass.what} verified: 0 remaining rows contain ${pass.from}.`);
+      else warn(`${pass.what}: ${n} row(s) still contain ${pass.from} — re-run replace, or review skipped rows.`);
     }
+  }
+  if (mode === 'replace') {
     const cache = await clearWpCaches(helpers, SRC, WEBROOT);
     ok(`cache: rocket ${cache.rocketOk ? 'cleared' : 'skipped'}, object ${cache.objectFlushed ? 'flushed' : 'skipped'}`);
     ok('Replace + flush complete.');
-  } else if (mode === 'verify') {
-    const out = await runEngine('audit');
-    const n = field(out, 'matched');
-    if (n === 0) ok(`Verified: 0 remaining rows contain ${OLD_URL}.`);
-    else warn(`${n} row(s) still contain ${OLD_URL} — re-run replace, or review skipped rows.`);
-  } else {
-    throw new Error(`unsupported mode over API: ${mode}`);
   }
 
   log(`Cleanup (${mode}) done for ${newHost}`);
