@@ -18,6 +18,7 @@ import { phpVersion } from './operations/phpupgrade.js';
 import { nginxVersion } from './operations/nginxupgrade.js';
 import { SERVICE, INSTALL_DIR } from './operations/selfupdate.js';
 import { collectSecurity, addKey, removeKey, removeAccount } from './lib/security.js';
+import { closeEnvFiles } from './operations/harden.js';
 import { firewallStatus } from './operations/firewall.js';
 import fs from 'node:fs';
 import { readS3Params } from './lib/s3.js';
@@ -341,6 +342,10 @@ app.use((err, req, res, next) => {
   console.error('unhandled error:', err);
   res.status(500).json({ error: 'internal_error' });
 });
+
+// Credentials files are closed to other users without anyone pressing a button: here, each time the agent
+// starts (so "Update all agents" does it everywhere), and by every deploy and update from then on.
+closeEnvFiles().then((n) => { if (n) console.log(`[security] closed ${n} .env file(s) to other users`); }).catch(() => {});
 
 const server = app.listen(config.port, config.host, () => {
   console.log(

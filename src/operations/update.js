@@ -2,7 +2,7 @@ import config from '../config.js';
 import fs from 'node:fs/promises';
 import {
   run, runOrThrow, pathExists, git, gitShortHead, gitCurrentBranch,
-  gitRemoteBranchExists, explainGitError, chownWww, wpCli, clearWpCaches, systemctl, nginxTest, nginxReload,
+  gitRemoteBranchExists, explainGitError, chownWww, chmodSite, wpCli, clearWpCaches, systemctl, nginxTest, nginxReload,
 } from '../lib/sys.js';
 import { logger } from '../lib/log.js';
 import { tuneAndRestartPhp } from '../lib/site.js';
@@ -106,9 +106,8 @@ export async function runUpdate(job, helpers, p, opts = {}) {
     // 6) Reapply ownership + permissions.
     step('Apply ownership and permissions');
     await chownWww(helpers, SITE_DIR);
-    await run(helpers, 'find', [SITE_DIR, '-type', 'd', '-exec', 'chmod', '755', '{}', '+'], { quiet: true });
-    await run(helpers, 'find', [SITE_DIR, '-type', 'f', '-exec', 'chmod', '644', '{}', '+'], { quiet: true });
-    ok('Ownership and permissions applied');
+    await chmodSite(helpers, SITE_DIR);
+    ok('Ownership and permissions applied (.env closed to other users)');
 
     // 7) Warm Acorn (Blade) caches.
     step('Warm Acorn (Blade) caches');

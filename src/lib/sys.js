@@ -279,6 +279,16 @@ export async function gitRemoteBranchExists(helpers, repoDir, branch) {
 
 // --- ownership / wp-cli -----------------------------------------------------
 
+// Directories 755, files 644 — except the files that hold credentials: .env and the copies kept beside it
+// (.env.before-dbcreds, …). The blanket 644 used to re-open those to every user on the server after each
+// deploy and update; they are left out of it and lose "other" access instead (the web user owns them and
+// still reads them). .env.example holds no secrets and stays as git made it.
+export async function chmodSite(helpers, dir) {
+  await run(helpers, 'find', [dir, '-type', 'd', '-exec', 'chmod', '755', '{}', '+'], { quiet: true });
+  await run(helpers, 'find', [dir, '-type', 'f', '!', '-name', '.env*', '-exec', 'chmod', '644', '{}', '+'], { quiet: true });
+  await run(helpers, 'find', [dir, '-type', 'f', '-name', '.env*', '!', '-name', '.env.example', '-exec', 'chmod', 'o-rwx', '{}', '+'], { quiet: true });
+}
+
 // chown -R www-data:www-data <dir>
 export async function chownWww(helpers, dir) {
   return run(helpers, 'chown', ['-R', 'www-data:www-data', dir]);

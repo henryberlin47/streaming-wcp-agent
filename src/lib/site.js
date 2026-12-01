@@ -3,7 +3,7 @@ import { allowlist } from './proxies.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import config from '../config.js';
-import { run, runOrThrow, pathExists, systemctl, GIT_SSH_ARGS, explainGitError } from './sys.js';
+import { run, runOrThrow, pathExists, systemctl, GIT_SSH_ARGS, explainGitError, chmodSite } from './sys.js';
 import { readEnv } from './envfile.js';
 import { siteSsl, NGINX_DIR } from './cert.js';
 
@@ -425,9 +425,8 @@ export async function dropLocalWoDb(helpers, domain) {
   await run(helpers, 'mariadb', ['-e', 'FLUSH PRIVILEGES;'], { quiet: true });
 }
 
-// Recursively apply www-data ownership + 755/644 perms to a site dir.
+// Recursively apply www-data ownership + 755/644 perms to a site dir (.env files closed to other users).
 export async function applySitePerms(helpers, siteDir) {
   await run(helpers, 'chown', ['-R', 'www-data:www-data', siteDir]);
-  await run(helpers, 'find', [siteDir, '-type', 'd', '-exec', 'chmod', '755', '{}', '+'], { quiet: true });
-  await run(helpers, 'find', [siteDir, '-type', 'f', '-exec', 'chmod', '644', '{}', '+'], { quiet: true });
+  await chmodSite(helpers, siteDir);
 }

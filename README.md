@@ -393,6 +393,14 @@ whether a reboot is needed. `all-updates` runs `apt-get upgrade --with-new-pkgs`
 over every repository (nginx, the database and PHP restart), then starts any
 watched service the update left stopped and fails if one will not start.
 
+**Site `.env` files close themselves.** They hold database and storage credentials,
+so only the web user should read them. Every deploy and update sets files to 644 —
+that pass now skips `.env` and the copies kept beside it and removes "other" access
+from them instead (`chmodSite` in `src/lib/sys.js`), so they are no longer re-opened
+each time a site is updated. The agent also closes any that are still open each time
+it starts (and its own `.env` to 600), so **Update all agents** fixes every server
+without the `env-perms` button. (`test-env-perms.mjs`)
+
 The agent itself now locks an address out for 15 minutes after 10 wrong keys,
 logs why each caller was refused, logs every job's start and end, and keeps its
 `.env` at mode 600. In the log view, `sudo`'s lines are hidden unless `?all=1`.

@@ -40,6 +40,26 @@ const ENV = { DEBIAN_FRONTEND: 'noninteractive' };
 const UPDATE_CHECK = process.env.AGENT_UPDATE_CHECK || '/usr/lib/update-notifier/apt-check'; // prints "<all>;<security>"
 const REBOOT_FLAG = process.env.AGENT_REBOOT_FLAG || '/var/run/reboot-required';
 
+/**
+ * Close every site's .env (and the copies kept beside it) to other users, and the agent's own .env to 600.
+ * -> how many files were changed. Also run when the agent starts, so nobody has to press the fix: a deploy or
+ * update no longer re-opens them (lib/sys.js chmodSite), and this catches whatever was open before that.
+ */
+export async function closeEnvFiles() {
+  let n = 0, dirs = [];
+  try { dirs = await fs.readdir(config.wwwDir); } catch { /* no sites */ }
+  for (const d of dirs) {
+    const src = `${config.wwwDir}/${d}/htdocs/src`;
+    let names = [];
+    try { names = (await fs.readdir(src)).filter((f) => f.startsWith('.env') && f !== '.env.example'); } catch { /* not a deployed site */ }
+    for (const name of names) {
+      try { const st = await fs.stat(`${src}/${name}`); const m = st.mode & 0o777; if (st.isFile() && (m & 0o007)) { await fs.chmod(`${src}/${name}`, m & ~0o007); n++; } } catch { /* gone meanwhile */ }
+    }
+  }
+  try { if (((await fs.stat(ENV_FILE)).mode & 0o777) !== 0o600) { await fs.chmod(ENV_FILE, 0o600); n++; } } catch { /* not installed the usual way */ }
+  return n;
+}
+
 const sshd = async (helpers) => parseSshdT((await run(helpers, 'sshd', ['-T'], { quiet: true })).stdout);
 
 async function aptInstall(helpers, pkg) {
@@ -274,14 +294,7 @@ Object.assign(steps, {
   },
 
   async 'env-perms'(helpers, { ok }) {
-    let n = 0, dirs = [];
-    try { dirs = await fs.readdir(config.wwwDir); } catch { /* no sites */ }
-    for (const d of dirs) {
-      const f = `${config.wwwDir}/${d}/htdocs/src/.env`;
-      try { const m = (await fs.stat(f)).mode & 0o777; if (m & 0o007) { await fs.chmod(f, m & ~0o007); n++; } } catch { /* not a deployed site */ }
-    }
-    try { if (((await fs.stat(ENV_FILE)).mode & 0o777) !== 0o600) { await fs.chmod(ENV_FILE, 0o600); n++; } } catch { /* not installed the usual way */ }
-    ok(`${n} .env file(s) closed to other users (the web user still reads its own)`);
+    ok(`${await closeEnvFiles()} .env file(s) closed to other users (the web user still reads its own)`);
   },
 
   async 'ssh-keys-only'(helpers, { ok, info }) {
