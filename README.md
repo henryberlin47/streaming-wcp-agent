@@ -264,6 +264,9 @@ Values only ever reach array-arg `spawn` calls (never a shell) and a quote-safe
   1h). The control panel is the durable record; a restart forgets history.
 - `AGENT_MAX_CONCURRENT` defaults to **1** to serialize deploys (avoids
   nginx/php-fpm/DB races). Raise only if operations are known-independent.
+  Database backups (`dbbackup`) are outside this limit: they have one slot of
+  their own, so a long backup never holds up other operations. A restart of the
+  agent or the server is refused while one runs, and so is a restore.
 - Secrets in job params (matching `pass|secret|token|key`) are redacted in job
   views and logs of params.
 ## Rotating the deploy secrets

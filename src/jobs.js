@@ -19,8 +19,16 @@ const TERMINAL = new Set([STATE.SUCCEEDED, STATE.FAILED, STATE.TIMEOUT, STATE.CA
 // forgets history (acceptable — the control panel is the system of record).
 const jobs = new Map();
 
-let running = 0;
-const queue = [];
+// Two lanes, each with its own slots and its own queue. Everything that touches
+// this server's sites, nginx or PHP shares `main`, one at a time. A database
+// backup only reads the database servers and writes its own temp file, and runs
+// for up to hours: in `main` it left every deploy behind it "pending" until it
+// was done. A job in one lane never waits for a job in the other.
+const lanes = {
+  main: { running: 0, queue: [], max: config.maxConcurrentJobs },
+  backup: { running: 0, queue: [], max: 1 },
+};
+const laneOf = (job) => (job.type === 'dbbackup' ? lanes.backup : lanes.main);
 
 // Each job gets its own emitter for log/line + state events (SSE subscribes).
 function makeJob(type, params) {
@@ -132,22 +140,23 @@ export function subscribe(job, onLine, onState) {
 export function enqueue(type, params, runner) {
   const job = makeJob(type, params);
   job._runner = runner;
-  queue.push(job);
-  drain();
+  laneOf(job).queue.push(job);
+  drain(laneOf(job));
   return job;
 }
 
-// Attempt to start queued jobs up to the concurrency limit.
-function drain() {
-  while (running < config.maxConcurrentJobs && queue.length > 0) {
-    const job = queue.shift();
+// Attempt to start a lane's queued jobs up to its concurrency limit.
+function drain(lane) {
+  while (lane.running < lane.max && lane.queue.length > 0) {
+    const job = lane.queue.shift();
     if (job.state === STATE.CANCELLED) continue;
     void startJob(job);
   }
 }
 
 async function startJob(job) {
-  running += 1;
+  const lane = laneOf(job);
+  lane.running += 1;
   job.startedAt = Date.now();
   setState(job, STATE.RUNNING);
 
@@ -198,8 +207,8 @@ async function startJob(job) {
     clearTimeout(timer);
     cancels.clear();
     job._abort = null;
-    running -= 1;
-    drain();
+    lane.running -= 1;
+    drain(lane);
   }
 }
 

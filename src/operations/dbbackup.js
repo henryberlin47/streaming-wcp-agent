@@ -11,6 +11,7 @@ import { writeDefaults, clientIsMariadb, progressStream } from '../lib/mysql.js'
 import { clientFrom } from '../lib/s3.js';
 import { logger } from '../lib/log.js';
 import { SED_ARGS } from './migrate.js';
+import { listJobs } from '../jobs.js';
 
 // ============================================================
 //  dbbackup / dbrestore — database backups in DigitalOcean Spaces
@@ -30,6 +31,12 @@ import { SED_ARGS } from './migrate.js';
 // A failed database never stops the others; the job fails at the end if any did.
 // ============================================================
 const WORK_DIR = process.env.BACKUP_DIR || '/var/backups/db-backups';
+// Backups run beside other jobs (jobs.js), so the one pair that must not overlap is
+// refused here: a backup would capture a half-restored database. The portal already
+// refuses it; this covers a job the portal lost track of.
+function refuseWhile(type, what) {
+  if (listJobs().some((j) => j.type === type && j.state === 'running')) throw new Error(`a ${what} is running on this server — start this again when it has finished`);
+}
 const silent = { log() {}, err() {}, onCancel() {} };
 const stampOf = (d = new Date()) => d.toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '_');
 const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
@@ -155,6 +162,7 @@ async function backupOne(helpers, { info, warn }, s3, t, prefix, flags, kind, su
 
 // params: { s3Endpoint, s3Region, s3Bucket, s3Key, s3Secret, prefix, kind, roots?, keepLast, maxAgeDays }
 export async function runDbBackup(job, helpers, p) {
+  refuseWhile('dbrestore', 'restore');
   const { log, step, info, ok, warn, err } = logger(helpers);
   const s3 = clientFrom(p);
 
@@ -194,6 +202,7 @@ export async function runDbBackup(job, helpers, p) {
 
 // params: { s3…, prefix, key, root, confirm, safety }
 export async function runDbRestore(job, helpers, p) {
+  refuseWhile('dbbackup', 'backup');
   const { log, step, info, ok, warn } = logger(helpers);
   const s3 = clientFrom(p);
   const from = parseKey(p.key, p.prefix);

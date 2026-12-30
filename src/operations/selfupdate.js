@@ -23,7 +23,7 @@ const TERMINAL = new Set(['succeeded', 'failed', 'timeout', 'cancelled']);
 export function requireEmptyQueue(job) {
   const others = listJobs().filter((j) => j.id !== job.id && !TERMINAL.has(j.state));
   if (others.length) {
-    throw new Error(`${others.length} other job(s) queued or running — the restart would drop them. Retry when the queue is empty.`);
+    throw new Error(`${others.length} other job(s) queued or running (${others.map((j) => j.type).join(', ')}) — the restart would drop them. Retry when the queue is empty.`);
   }
 }
 
