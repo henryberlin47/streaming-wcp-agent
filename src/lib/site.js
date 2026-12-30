@@ -393,9 +393,19 @@ export async function woSiteCreate(helpers, domain) {
 // WordOps adds www.<domain> to the certificate of every non-subdomain site, and
 // the whole issuance fails when www has no DNS. With www off (read from the
 // vhost unless given) it is asked for the bare domain only.
+//
+// Time-boxed with coreutils `timeout`, which ends the whole process group
+// (WordOps AND the acme.sh it starts). Without it a request Let's Encrypt never
+// answers sits silent until the job's own limit cancels the operation, and a
+// deploy then loses every step after SSL (rotation, brand + CDN registration)
+// over a step that is only best-effort. Output is streamed so the log shows
+// what WordOps is waiting for.
+const SSL_TIMEOUT_S = parseInt(process.env.AGENT_SSL_TIMEOUT_S || '480', 10);
 export async function woSiteSsl(helpers, domain, www) {
   const mode = www || (await siteWww(domain));
-  const r = await run(helpers, 'wo', ['site', 'update', domain, mode === 'off' ? '--letsencrypt=subdomain' : '--le', '--force']);
+  const r = await run(helpers, 'timeout', ['-k', '10', String(SSL_TIMEOUT_S),
+    'wo', 'site', 'update', domain, mode === 'off' ? '--letsencrypt=subdomain' : '--le', '--force'], { verbose: true });
+  if (r.code === 124 || r.code === 137) helpers.err?.(`certificate request gave up after ${SSL_TIMEOUT_S}s without an answer — run Re-issue SSL once the domain answers on this server`);
   return r.code === 0;
 }
 
