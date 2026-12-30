@@ -52,7 +52,7 @@ export async function runWww(job, helpers, p) {
   step('Write nginx vhost');
   const before = await fs.readFile(VHOST, 'utf8');
   await writeNginxVhost({ domain, siteDir: SITE_DIR, webroot: `${SRC}/web`, www: mode });
-  if (!(await nginxTest(helpers))) {
+  if (!(await nginxTest(helpers).catch(() => false))) { // killed here: restore too
     await fs.writeFile(VHOST, before);
     throw new Error('nginx -t rejected the new vhost — the old one was restored, the site is unchanged');
   }

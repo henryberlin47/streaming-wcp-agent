@@ -107,10 +107,11 @@ export async function runSshAccess(job, helpers, p) {
     step(`Move sshd from port ${ports.join(', ')} to ${port}`);
     const file = path.join(SSHD_DIR, DROPIN);
     const was = await fs.readFile(file, 'utf8').catch(() => null);
+    // `{}` = not tied to the job: putting sshd back must finish even if the job was just killed
     const undo = async () => {
       if (was === null) await fs.rm(file, { force: true }); else await fs.writeFile(file, was);
-      await applyPort(helpers);
-      if (!ports.includes(port)) for (const rule of wanted) await ufw(['delete', 'allow'], rule); // the opening made for a port sshd is not on
+      await applyPort({});
+      if (st && !ports.includes(port)) for (const rule of wanted) await q({}, 'ufw', ['delete', 'allow', ...rule]); // the opening made for a port sshd is not on
     };
     await fs.mkdir(SSHD_DIR, { recursive: true });
     await fs.writeFile(file, `# Managed by the WCP agent (sshaccess). Remove this file to go back to the default port.\nPort ${port}\n`, { mode: 0o644 });

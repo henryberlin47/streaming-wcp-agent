@@ -104,8 +104,9 @@ export async function runScan(job, helpers, p) {
   info(`excluding ${EXCLUDE_DIRS.map((e) => e.replace(/\\/g, '')).join(', ')} — this takes a few minutes for a site with many files`);
   const startedAt = new Date();
   const args = ['--recursive', '--infected', '--no-summary=no', '--stdout', ...EXCLUDE_DIRS.map((e) => `--exclude-dir=${e}`), dir];
-  const child = spawn('clamscan', args, { shell: false });
+  let child;
   helpers.onCancel?.(() => { try { child.kill('SIGTERM'); } catch {} });
+  child = spawn('clamscan', args, { shell: false });
   let out = ''; const errors = [];
   let found = 0;
   child.stdout.setEncoding('utf8');

@@ -164,7 +164,7 @@ async function backupOne(helpers, { info, warn }, s3, t, prefix, flags, kind, su
 export async function runDbBackup(job, helpers, p) {
   refuseWhile('dbrestore', 'restore');
   const { log, step, info, ok, warn, err } = logger(helpers);
-  const s3 = clientFrom(p);
+  const s3 = clientFrom(p, helpers.onCancel);
 
   step('Databases to back up (from seo-domain-map)');
   const targets = await loadTargets(helpers, p.roots);
@@ -204,7 +204,7 @@ export async function runDbBackup(job, helpers, p) {
 export async function runDbRestore(job, helpers, p) {
   refuseWhile('dbbackup', 'backup');
   const { log, step, info, ok, warn } = logger(helpers);
-  const s3 = clientFrom(p);
+  const s3 = clientFrom(p, helpers.onCancel);
   const from = parseKey(p.key, p.prefix);
   if (!from) throw new Error(`not a backup under "${p.prefix}": ${p.key}`);
 

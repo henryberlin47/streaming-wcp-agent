@@ -187,7 +187,14 @@ async function startJob(job) {
   const helpers = {
     log: (line) => appendLog(job, line, 'stdout'),
     err: (line) => appendLog(job, line, 'stderr'),
-    onCancel: (fn) => { cancels.add(fn); },
+    // Register BEFORE starting anything. Once the job is cancelled this throws, so
+    // the runner cannot go on to its next step: rejecting the race above does not
+    // stop it, and a killed restore used to carry on and import.
+    onCancel: (fn) => {
+      if (cancelReason) throw new Error('the job was cancelled');
+      cancels.add(fn);
+    },
+    cancelled: () => !!cancelReason, // logger's step() asks: no next step after a kill, even one that starts no command
   };
 
   try {

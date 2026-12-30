@@ -47,7 +47,7 @@ export function sign({ method, host, path, query = {}, headers = {}, payloadHash
 const xml = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 const tag = (body, name) => xml(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(body)?.[1] || '');
 
-/** cfg: { endpoint, region, bucket, key, secret } */
+/** cfg: { endpoint, region, bucket, key, secret, onCancel? } — onCancel: a job's, so a kill aborts the transfer and allows no further request */
 export function s3Client(cfg) {
   const u = new URL(cfg.endpoint);
   const lib = u.protocol === 'http:' ? http : https;
@@ -57,7 +57,9 @@ export function s3Client(cfg) {
     const path = `/${cfg.bucket}${key ? `/${key}` : ''}`;
     const s = sign({ method, host: u.host, path, query, payloadHash: upload ? 'UNSIGNED-PAYLOAD' : EMPTY_SHA, region: cfg.region, key: cfg.key, secret: cfg.secret });
     const headers = { ...s.headers, ...(upload && { 'content-length': upload.size, 'content-type': 'application/gzip' }) };
-    const req = lib.request({ protocol: u.protocol, hostname: u.hostname, port: u.port || undefined, method, path: `${encPath(path)}${s.canonicalQuery ? `?${s.canonicalQuery}` : ''}`, headers, family: 4 }, (res) => {
+    let req;
+    cfg.onCancel?.(() => req?.destroy(new Error(`Spaces ${method} ${key || cfg.bucket}: cancelled`)));
+    req = lib.request({ protocol: u.protocol, hostname: u.hostname, port: u.port || undefined, method, path: `${encPath(path)}${s.canonicalQuery ? `?${s.canonicalQuery}` : ''}`, headers, family: 4 }, (res) => {
       const okay = res.statusCode >= 200 && res.statusCode < 300;
       if (okay && download) {
         pipeline(res, fs.createWriteStream(download, { mode: 0o600 })).then(() => resolve({ status: res.statusCode }), reject);
@@ -130,4 +132,4 @@ export function readS3Params(p, errors) {
   if (!PREFIX_RE.test(prefix) || prefix.split('/').includes('..')) errors.push('prefix may only contain letters, digits, . _ - /');
   return { s3Endpoint: endpoint, s3Region: region, s3Bucket: bucket, s3Key: key, s3Secret: secret, prefix: prefix ? `${prefix}/` : '' };
 }
-export const clientFrom = (p) => s3Client({ endpoint: p.s3Endpoint, region: p.s3Region, bucket: p.s3Bucket, key: p.s3Key, secret: p.s3Secret });
+export const clientFrom = (p, onCancel) => s3Client({ endpoint: p.s3Endpoint, region: p.s3Region, bucket: p.s3Bucket, key: p.s3Key, secret: p.s3Secret, onCancel });

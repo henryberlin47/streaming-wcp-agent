@@ -127,7 +127,7 @@ const steps = {
       changed.push([f, cur]);
     }
     if (changed.length) {
-      if (!(await nginxTest(helpers))) {
+      if (!(await nginxTest(helpers).catch(() => false))) { // killed here: restore too
         for (const [f, cur] of changed) await fs.writeFile(f, cur);
         throw new Error('nginx rejected the new proxy list — every file was put back, nothing changed');
       }

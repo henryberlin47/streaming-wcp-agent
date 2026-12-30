@@ -157,7 +157,7 @@ export async function installCustomCert(helpers, { domain, fullchain, key }, { i
   let valid = false;
   for (const head of candidates) {
     await fs.writeFile(sslConf, head + certLines);
-    if ((valid = await nginxTest(helpers))) break;
+    if ((valid = await nginxTest(helpers).catch(() => false))) break; // killed here: restore too
   }
   if (!valid) {
     await restore();

@@ -21,8 +21,9 @@
 export function logger(helpers, { nested = false } = {}) {
   let n = 0;
   return {
-    /** Start a new numbered section. */
+    /** Start a new numbered section. Throws once the job is cancelled: a killed operation goes no further. */
     step: (label) => {
+      if (helpers.cancelled?.()) throw new Error('the job was cancelled');
       if (nested) return helpers.log(`     • ${label}`);
       helpers.log('');
       helpers.log(`➜ ${++n}. ${label}`);

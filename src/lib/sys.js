@@ -17,7 +17,8 @@ import os from 'node:os';
  * Never uses a shell. Returns { code, stdout, stderr } and does NOT throw on
  * non-zero exit — callers decide what a failure means.
  *
- * @param {object} helpers  { log, err, onCancel }
+ * @param {object} helpers  { log, err, onCancel } — onCancel throws once the job is
+ *                          cancelled, so a killed job starts no further command
  * @param {string} command
  * @param {string[]} args
  * @param {object} [opts]   { cwd, env, stdin, quiet, verbose, asUser }
@@ -41,6 +42,17 @@ export function run(helpers, command, args = [], opts = {}) {
 
   return new Promise((resolve, reject) => {
     if (verbose) log(`$ ${cmd} ${cmdArgs.join(' ')}`);
+    let child;
+    let killed = false;
+    let exited = false;
+    onCancel?.((reason) => {
+      if (exited || !child) return; // cancel handlers outlive their command: never signal a finished pid
+      killed = true;
+      err?.(`[cancel:${reason}] SIGTERM → pid ${child.pid}`);
+      try { child.kill('SIGTERM'); } catch {}
+      setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 5000).unref?.();
+    });
+
     // GIT_SSH_COMMAND for EVERY child: any git the agent spawns (clone, fetch,
     // pull, push — now or in ops written later) offers the agent's own key and
     // can never prompt. One choke point instead of an option at each call site.
@@ -48,20 +60,10 @@ export function run(helpers, command, args = [], opts = {}) {
     // NEEDRESTART_MODE likewise: after any apt run Ubuntu's needrestart may restart
     // services by itself, this agent included, killing whatever job is running
     // (a backup runs beside apt jobs). `l` = only list them.
-    const child = spawn(cmd, cmdArgs, { cwd, env: { GIT_SSH_COMMAND: GIT_SSH_CMD, NEEDRESTART_MODE: 'l', ...process.env, ...env }, shell: false });
+    child = spawn(cmd, cmdArgs, { cwd, env: { GIT_SSH_COMMAND: GIT_SSH_CMD, NEEDRESTART_MODE: 'l', ...process.env, ...env }, shell: false });
 
     let stdout = '';
     let stderr = '';
-    let killed = false;
-
-    let exited = false;
-    onCancel?.((reason) => {
-      if (exited) return; // cancel handlers outlive their command: never signal a finished pid
-      killed = true;
-      err?.(`[cancel:${reason}] SIGTERM → pid ${child.pid}`);
-      try { child.kill('SIGTERM'); } catch {}
-      setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 5000).unref?.();
-    });
 
     lineReader(child.stdout, (line) => { stdout += line + '\n'; if (verbose) log?.(line); });
     lineReader(child.stderr, (line) => { stderr += line + '\n'; if (verbose) err?.(line); });
