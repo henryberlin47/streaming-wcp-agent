@@ -40,5 +40,10 @@ await assert.rejects(() => runDbBackup({ id: 'x' }, {}, {}), /a restore is runni
 restore.end(); await until(restore, STATE.SUCCEEDED);
 console.log('3. restart and restore are refused while a backup runs, and a backup while a restore does');
 
+// 4) apt run by any operation must not let needrestart restart this agent under a backup
+const { run } = await import('./src/lib/sys.js');
+assert.equal((await run({}, 'sh', ['-c', 'echo $NEEDRESTART_MODE'], { env: { DEBIAN_FRONTEND: 'noninteractive' } })).stdout.trim(), 'l');
+console.log('4. package installs only list services to restart, never restart the agent');
+
 console.log('\nPASS: a backup never holds up other operations');
 process.exit(0);

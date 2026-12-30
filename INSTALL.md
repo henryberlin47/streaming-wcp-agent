@@ -225,7 +225,8 @@ with an empty `AGENT_ALLOWED_IPS`; `/usr/bin/node` missing (re-check step 3).
 `AGENT_ALLOWED_IPS` doesn't list its `100.x` IP, or ufw isn't allowing
 `tailscale0`. Test with `curl http://<vps-tailnet-ip>:8787/healthz` from the portal.
 
-**An operation is stuck** — one stuck job holds the single concurrency slot. On
+**An operation is stuck** — one stuck job holds the single concurrency slot (database
+backups have their own and never block anything else). On
 the portal's **Operations** page hit **Kill** on that row: it terminates the job
 on the agent (freeing the slot) and marks it failed. Since the queue fix, a job
 stuck outside any child process also times out on its own and frees the slot.

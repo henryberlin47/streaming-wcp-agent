@@ -45,7 +45,10 @@ export function run(helpers, command, args = [], opts = {}) {
     // pull, push — now or in ops written later) offers the agent's own key and
     // can never prompt. One choke point instead of an option at each call site.
     // Listed first so an operator can still override it via the service env.
-    const child = spawn(cmd, cmdArgs, { cwd, env: { GIT_SSH_COMMAND: GIT_SSH_CMD, ...process.env, ...env }, shell: false });
+    // NEEDRESTART_MODE likewise: after any apt run Ubuntu's needrestart may restart
+    // services by itself, this agent included, killing whatever job is running
+    // (a backup runs beside apt jobs). `l` = only list them.
+    const child = spawn(cmd, cmdArgs, { cwd, env: { GIT_SSH_COMMAND: GIT_SSH_CMD, NEEDRESTART_MODE: 'l', ...process.env, ...env }, shell: false });
 
     let stdout = '';
     let stderr = '';
